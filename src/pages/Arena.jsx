@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import { FaCheck } from 'react-icons/fa';
-import { useAuth } from '../context/AuthContext';
-import { loadQuestions, submitQuiz, answer, goTo } from '../store/quizSlice';
+import { useAuth } from '../context';
+import { loadQuestions, submitQuiz, answer, goTo } from '../store';
+import { Modal } from '../components/UI';
 
 export default function Arena() {
-  // Settings come from the URL set by QuizConfig
   const [params] = useSearchParams();
   const subject = params.get('subject') || 'mixed';
   const difficulty = params.get('difficulty') || 'mixed';
@@ -14,26 +14,22 @@ export default function Arena() {
   const perQuestion = params.get('timer_mode') !== 'total_test';
   const seconds = perQuestion ? Number(params.get('per_q_time') ?? 60) : (Number(params.get('total_test_time')) || 25) * 60;
 
-  // Quiz data is in Redux; the countdown is local state because only this page needs it
   const dispatch = useDispatch();
   const { user } = useAuth();
   const { status, questions, answers, current, warning, result } = useSelector((s) => s.quiz);
   const [timeLeft, setTimeLeft] = useState(seconds);
+  const [confirmSubmit, setConfirmSubmit] = useState(false);
 
-  // 1. Load questions when the page opens
   useEffect(() => { dispatch(loadQuestions({ subject, difficulty, count })); }, [dispatch, subject, difficulty, count]);
 
-  // 2. Tick once per second while the quiz is running
   useEffect(() => {
     if (status !== 'ready' || !seconds) return;
     const id = setInterval(() => setTimeLeft((t) => t - 1), 1000);
     return () => clearInterval(id);
   }, [status, seconds]);
 
-  // 3. Change question; the per-question clock restarts each time
   const go = (index) => { dispatch(goTo(index)); if (perQuestion) setTimeLeft(seconds); };
 
-  // 4. When time runs out: move on, or submit on the last question
   useEffect(() => {
     if (status !== 'ready' || !seconds || timeLeft > 0) return;
     if (perQuestion && current < questions.length - 1) go(current + 1);
@@ -45,23 +41,24 @@ export default function Arena() {
   }
 
   if (status === 'finished') {
+    const msg = result.percentage >= 80 ? 'Excellent work.' : result.percentage >= 50 ? 'Good attempt. Review the answers below.' : 'Keep practising. Review the answers below.';
     return (
       <main className="container">
         <section className="card center">
           <h1>{result.score} / {result.total} ({result.percentage}%)</h1>
-          <p className="muted">{result.percentage >= 80 ? 'Excellent work.' : result.percentage >= 50 ? 'Good attempt. Review the answers below.' : 'Keep practising. Review the answers below.'}</p>
+          <p className="muted">{msg}</p>
           <div className="row">
             <Link to="/history" className="btn btn-primary">View history</Link>
             <Link to="/quiz" className="btn btn-outline">Start a new quiz</Link>
           </div>
         </section>
         {questions.map((q, i) => {
-          const correct = answers[i] === q.answer;
+          const ok = answers[i] === q.answer;
           return (
-            <article key={i} className={`card review ${correct ? 'review-ok' : 'review-bad'}`}>
+            <article key={i} className={`card review ${ok ? 'review-ok' : 'review-bad'}`}>
               <h3>{i + 1}. {q.question}</h3>
               <p>Your answer: {answers[i] === null ? 'Not answered' : q.options[answers[i]]}</p>
-              {!correct && <p>Correct answer: {q.options[q.answer]}</p>}
+              {!ok && <p>Correct answer: {q.options[q.answer]}</p>}
               <p className="muted">{q.explanation}</p>
             </article>
           );
@@ -81,10 +78,7 @@ export default function Arena() {
         <div className="arena-layout">
           <article className="card">
             <div className="arena-header">
-              <div>
-                <span className="badge">{q.category} • {q.difficulty}</span>
-                <div className="muted">Question {current + 1} of {questions.length}</div>
-              </div>
+              <div><span className="badge">{q.category} • {q.difficulty}</span><div className="muted">Question {current + 1} of {questions.length}</div></div>
               <div className={`timer-pill ${seconds && timeLeft <= 10 ? 'timer-danger' : ''}`}>{clock}</div>
             </div>
             <h2 className="question-title">{q.question}</h2>
@@ -98,7 +92,7 @@ export default function Arena() {
             <div className="row between">
               <button type="button" className="btn btn-outline" disabled={current === 0} onClick={() => go(current - 1)}>Previous</button>
               {current === questions.length - 1
-                ? <button type="button" className="btn btn-primary" onClick={() => dispatch(submitQuiz(user))}>Submit <FaCheck /></button>
+                ? <button type="button" className="btn btn-primary" onClick={() => setConfirmSubmit(true)}>Submit <FaCheck /></button>
                 : <button type="button" className="btn btn-primary" onClick={() => go(current + 1)}>Next</button>}
             </div>
           </article>
@@ -112,6 +106,11 @@ export default function Arena() {
           </aside>
         </div>
       </main>
+
+      <Modal open={confirmSubmit} onClose={() => setConfirmSubmit(false)} title="Submit assessment?"
+        footer={<div className="row"><button type="button" className="btn btn-outline" onClick={() => setConfirmSubmit(false)}>Keep reviewing</button><button type="button" className="btn btn-primary" onClick={() => { setConfirmSubmit(false); dispatch(submitQuiz(user)); }}>Yes, submit</button></div>}>
+        <p>You have answered {answers.filter((a) => a !== null).length} of {questions.length} questions. Submit now?</p>
+      </Modal>
     </div>
   );
 }

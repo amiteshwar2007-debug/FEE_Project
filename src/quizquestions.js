@@ -5,7 +5,7 @@
  */
 
 
-export const manualQuestionBank = [
+const manualQuestionBank = [
   // --- HTML5 & Semantic Web ---
   {
     subject: 'html',

@@ -1,5 +1,6 @@
 import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom';
 import Layout from './components/Layout';
+import { useAuth } from './context';
 import Home from './pages/Home';
 import QuizConfig from './pages/QuizConfig';
 import Arena from './pages/Arena';
@@ -7,9 +8,9 @@ import StudyNotes from './pages/StudyNotes';
 import History from './pages/History';
 import Leaderboard from './pages/Leaderboard';
 import Login from './pages/Login';
-import { useAuth } from './context/AuthContext';
+import Register from './pages/Register';
+import QuestionExplorer from './pages/QuestionExplorer';
 
-// Protected routes: logged-out visitors are sent to /login and returned afterwards
 function Protected() {
   const { user } = useAuth();
   const location = useLocation();
@@ -24,6 +25,8 @@ export default function App() {
           <Route index element={<Home />} />
           <Route path="prepare" element={<StudyNotes />} />
           <Route path="login" element={<Login />} />
+          <Route path="register" element={<Register />} />
+          <Route path="explorer" element={<QuestionExplorer />} />
           <Route element={<Protected />}>
             <Route path="quiz" element={<QuizConfig />} />
             <Route path="arena" element={<Arena />} />

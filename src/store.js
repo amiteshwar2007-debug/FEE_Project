@@ -1,10 +1,24 @@
-import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
-import { getManualQuestions } from '../quizquestions';
-import { addAttempt } from './historySlice';
+import { configureStore, createSlice, createAsyncThunk } from '@reduxjs/toolkit';
+import { getManualQuestions } from './quizquestions';
 
 const shuffle = (list) => list.map((x) => [Math.random(), x]).sort((a, b) => a[0] - b[0]).map((p) => p[1]);
 const decode = (text) => new DOMParser().parseFromString(text, 'text/html').documentElement.textContent;
 const CATEGORY = { html: 18, css: 18, javascript: 18, react: 18, oops: 18, logic_reasoning: 19, gadgets: 30, general: 9 };
+
+// Quiz attempts grouped by user id: { [userId]: [attempt, ...] }
+const historySlice = createSlice({
+  name: 'history',
+  initialState: JSON.parse(localStorage.getItem('qm_history') || '{}'),
+  reducers: {
+    addAttempt: (state, { payload }) => {
+      const { userId, ...attempt } = payload;
+      (state[userId] ||= []).unshift({ id: Date.now(), date: new Date().toLocaleDateString('en-GB'), ...attempt });
+    },
+    clearHistory: (state, { payload: userId }) => {
+      delete state[userId];
+    },
+  },
+});
 
 // Async thunk: half the questions come from Open Trivia DB, the rest from the offline bank.
 // If the network call fails we still start the quiz and show a warning (error handling).
@@ -16,7 +30,8 @@ export const loadQuestions = createAsyncThunk(
     try {
       const category = CATEGORY[subject] ? `&category=${CATEGORY[subject]}` : '';
       const level = difficulty !== 'mixed' ? `&difficulty=${difficulty}` : '';
-      const res = await fetch(`https://opentdb.com/api.php?amount=${Math.floor(count / 2)}${category}${level}`);
+      const base = import.meta.env.VITE_TRIVIA_API_BASE || 'https://opentdb.com/api.php';
+      const res = await fetch(`${base}?amount=${Math.floor(count / 2)}${category}${level}`, { signal: AbortSignal.timeout(6000) });
       const data = await res.json();
       if (data.response_code !== 0) throw new Error('No online questions');
       online = data.results.map((q) => {
@@ -30,17 +45,16 @@ export const loadQuestions = createAsyncThunk(
     const offline = getManualQuestions({ subject, difficulty, count: count - online.length });
     return { questions: shuffle([...online, ...offline]), warning };
   },
-  // Ignore a second request while one is already loading (React StrictMode runs effects twice in dev)
   { condition: (_, { getState }) => getState().quiz.status !== 'loading' },
 );
 
-const initialState = { status: 'idle', questions: [], answers: [], current: 0, warning: '', result: null, subject: '', difficulty: '' };
+const initialQuiz = { status: 'idle', questions: [], answers: [], current: 0, warning: '', result: null, subject: '', difficulty: '' };
 
 const quizSlice = createSlice({
   name: 'quiz',
-  initialState,
+  initialState: initialQuiz,
   reducers: {
-    reset: () => initialState,
+    reset: () => initialQuiz,
     answer: (state, { payload }) => { state.answers[state.current] = payload; },
     goTo: (state, { payload }) => { state.current = payload; },
     finish: (state) => {
@@ -51,7 +65,7 @@ const quizSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
-      .addCase(loadQuestions.pending, (state, { meta }) => ({ ...initialState, status: 'loading', subject: meta.arg.subject, difficulty: meta.arg.difficulty }))
+      .addCase(loadQuestions.pending, (_, { meta }) => ({ ...initialQuiz, status: 'loading', subject: meta.arg.subject, difficulty: meta.arg.difficulty }))
       .addCase(loadQuestions.fulfilled, (state, { payload }) => {
         state.status = 'ready';
         state.questions = payload.questions;
@@ -61,6 +75,7 @@ const quizSlice = createSlice({
   },
 });
 
+export const { addAttempt, clearHistory } = historySlice.actions;
 export const { reset, answer, goTo } = quizSlice.actions;
 
 // Thunk: score the quiz, then save the attempt. The status check blocks double submits (e.g. timer + click).
@@ -71,4 +86,9 @@ export const submitQuiz = (user) => (dispatch, getState) => {
   dispatch(addAttempt({ userId: user.id, name: user.name, subject: `${subject.replace('_', ' ')}`.toUpperCase(), difficulty: difficulty.toUpperCase(), ...result }));
 };
 
-export default quizSlice.reducer;
+export const store = configureStore({
+  reducer: { quiz: quizSlice.reducer, history: historySlice.reducer },
+});
+
+// Save history to localStorage whenever it changes.
+store.subscribe(() => localStorage.setItem('qm_history', JSON.stringify(store.getState().history)));
